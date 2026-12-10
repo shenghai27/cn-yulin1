@@ -6,7 +6,9 @@
  *   POST /run         -> probe each candidate with a tiny real request,
  *                        skip failures, switch the live session + default to
  *                        the best working free model, return a report.
- *   GET  /status      -> last run report
+ *   GET  /status      -> last run report (also carries the full catalog)
+ *   POST /select      -> switch the live session + default to one specific
+ *                        model chosen from the right-click catalog menu.
  *
  * All model calls go through ctx.llm.stream; failures are terminal `finish`
  * chunks with reason.kind 'error' or 'aborted'. No credentials are read or
@@ -30,11 +32,23 @@ function failureOf(chunk) {
   return undefined
 }
 
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = ''
+    req.on('data', chunk => {
+      data += chunk
+      if (data.length > 64 * 1024) reject(new Error('body too large'))
+    })
+    req.on('end', () => resolve(data))
+    req.on('error', reject)
+  })
+}
+
 export const inject = ['llm', 'agents']
 
 export function apply(ctx) {
   const llm = ctx.llm
-  let lastReport = { at: 0, status: 'idle', checked: 0, available: [], failed: [], selected: null }
+  let lastReport = { at: 0, status: 'idle', checked: 0, catalog: [], available: [], failed: [], selected: null }
 
   async function enumerate() {
     const providers = []
@@ -124,26 +138,46 @@ export function apply(ctx) {
 
   async function switchModel(selection, signal) {
     const next = { provider: selection.provider, model: selection.model }
-    let switched = false
     const sessionId = currentSessionId()
+    // Track each path honestly: a missing service or a failed call must not be
+    // reported to the user as a successful switch.
+    const result = { sessionId, session: 'unavailable', default: 'unavailable', ok: false }
+
     const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : undefined
     if (sessionId && controller && typeof controller.selectModel === 'function') {
       try {
         await controller.selectModel({ sessionId, ...next }, signal)
-        switched = true
-      } catch { /* session may be closed; default still applies */ }
+        result.session = 'ok'
+      } catch (err) {
+        result.session = 'failed'
+        result.sessionError = String(err?.message || err)
+      }
     }
+
     const defaults = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : undefined
     if (defaults && typeof defaults.saveSelection === 'function') {
-      try { await defaults.saveSelection(next) } catch { /* config editor may be absent */ }
+      try {
+        await defaults.saveSelection(next)
+        result.default = 'ok'
+      } catch (err) {
+        result.default = 'failed'
+        result.defaultError = String(err?.message || err)
+      }
     }
-    return { switched, sessionId }
+
+    result.ok = result.session === 'ok' || result.default === 'ok'
+    if (!result.ok) {
+      result.reason = result.session === 'failed'
+        ? result.sessionError
+        : (result.default === 'failed' ? result.defaultError : 'No model selection service available')
+    }
+    return result
   }
 
   async function run(signal) {
     const candidates = await enumerate()
     if (candidates.length === 0) {
-      lastReport = { at: Date.now(), status: 'done', checked: 0, available: [], failed: [], selected: null, message: 'No configured models' }
+      lastReport = { at: Date.now(), status: 'done', checked: 0, catalog: [], available: [], failed: [], selected: null, message: 'No configured models' }
       return lastReport
     }
     const free = candidates.filter(c => c.freeHint)
@@ -170,11 +204,24 @@ export function apply(ctx) {
       at: Date.now(),
       status: 'done',
       checked: pool.length,
+      catalog: candidates,
       available: available.map(a => ({ provider: a.provider, model: a.model, name: a.name })),
       failed: failed.map(f => ({ provider: f.provider, model: f.model, name: f.name, error: f.error })),
       selected,
     }
     return lastReport
+  }
+
+  async function selectOne(provider, model) {
+    const applied = await switchModel({ provider, model })
+    // Always re-enumerate so the catalog reflects current configuration even
+    // when the menu was opened before a config change.
+    let catalog = await enumerate()
+    if (!catalog.length) catalog = lastReport.catalog || []
+    const entry = catalog.find(c => c.provider === provider && c.model === model)
+      || { provider, model, name: model }
+    lastReport = { ...lastReport, catalog, selected: { ...entry, ...applied } }
+    return { ok: applied.ok, reason: applied.reason, applied, catalog, selected: lastReport.selected }
   }
 
   // Serve the JSON API in its own fiber so a composition without a web server
@@ -199,6 +246,15 @@ export function apply(ctx) {
           res.once('close', onAbort)
           try { return send(200, await run(controller.signal)) }
           finally { req.removeListener('aborted', onAbort); res.removeListener('close', onAbort) }
+        }
+        if (path === '/select' && method === 'POST') {
+          const raw = await readBody(req)
+          let body = {}
+          try { body = raw ? JSON.parse(raw) : {} } catch { return send(400, { error: 'invalid JSON body' }) }
+          const provider = String(body.provider || '')
+          const model = String(body.model || '')
+          if (!provider || !model) return send(400, { error: 'provider and model are required' })
+          return send(200, await selectOne(provider, model))
         }
         return send(404, { error: 'not found' })
       } catch (err) {

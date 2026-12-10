@@ -1,10 +1,13 @@
 /**
  * Client half of dsh-free-model-finder.
  *
- * A floating ball in shell.overlay. Clicking it probes all configured free
- * models through the Host API, skips dead ones, and switches the session to
- * the best working free model. Uses only the shell React runtime and theme
- * tokens; no external packages or duplicate React.
+ * A floating ball in shell.overlay.
+ *   - Left click: probe all configured free models through the Host API, skip
+ *     dead ones, and switch the session to the best working free model.
+ *   - Right click (or long press on touch): open a catalog menu listing every
+ *     configured model with its probe status; click any one to switch to it.
+ * Uses only the shell React runtime and theme tokens; no external packages or
+ * duplicate React.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-free-model-finder',
@@ -14,24 +17,62 @@ window.__ModuleLoader__.load({
     const NS = 'freeModelFinder'
     const API = '/api/free-model-finder'
 
+    // Always re-enumerate the catalog on menu open so config changes made
+    // after the last probe are reflected. Merge in probe state from /status.
+    const fetchStatus = async () => {
+      const report = await fetch(`${API}/status`, { cache: 'no-store' }).then(r => r.json()).catch(() => ({}))
+      const candidates = await fetch(`${API}/candidates`, { cache: 'no-store' })
+        .then(r => r.json()).catch(() => ({}))
+      const catalog = Array.isArray(candidates?.candidates) && candidates.candidates.length
+        ? candidates.candidates
+        : (Array.isArray(report?.catalog) ? report.catalog : [])
+      return { ...report, catalog }
+    }
+
     const DICT = {
       zh: {
         'float.label': '找免费模型',
-        'float.title': '一键探测并切换到可用的免费模型',
+        'float.title': '左键：一键探测并切换到可用的免费模型；右键：列出所有模型并手动选择',
         'float.idle': '点击探测免费模型',
         'float.probing': '正在探测 {n} 个模型…',
         'float.result': '已切换到 {name}',
         'float.none': '未找到可用的免费模型',
         'float.error': '探测失败：{msg}',
+        'menu.title': '所有可用模型',
+        'menu.hint': '左键重新探测 · 右键打开此菜单',
+        'menu.loading': '正在加载模型目录…',
+        'menu.empty': '未配置任何模型',
+        'menu.free': '免费',
+        'menu.probed': '可用',
+        'menu.failed': '失效',
+        'menu.unprobed': '未探测',
+        'menu.selected': '当前',
+        'menu.refresh': '重新探测全部',
+        'menu.selecting': '正在切换…',
+        'menu.switchError': '切换失败：{msg}',
+        'menu.close': '关闭',
       },
       en: {
         'float.label': 'Find free model',
-        'float.title': 'Probe and switch to a working free model',
+        'float.title': 'Left click: probe & switch to a working free model; Right click: list all models to pick one',
         'float.idle': 'Click to probe free models',
         'float.probing': 'Probing {n} models…',
         'float.result': 'Switched to {name}',
         'float.none': 'No working free model found',
         'float.error': 'Probe failed: {msg}',
+        'menu.title': 'All available models',
+        'menu.hint': 'Left click to re-probe · Right click to open this menu',
+        'menu.loading': 'Loading model catalog…',
+        'menu.empty': 'No models configured',
+        'menu.free': 'Free',
+        'menu.probed': 'Working',
+        'menu.failed': 'Failed',
+        'menu.unprobed': 'Unprobed',
+        'menu.selected': 'Current',
+        'menu.refresh': 'Re-probe all',
+        'menu.selecting': 'Switching…',
+        'menu.switchError': 'Switch failed: {msg}',
+        'menu.close': 'Close',
       },
     }
 
@@ -49,8 +90,42 @@ window.__ModuleLoader__.load({
 .fmf-ball[data-busy="1"] .fmf-dot{animation:fmf-spin 1.4s linear infinite}
 @keyframes fmf-spin{to{transform:rotate(360deg)}}
 .fmf-text{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmf-more{flex:none;font-size:15px;line-height:1;opacity:.6;padding-left:2px;letter-spacing:1px}
 .fmf-ball[data-tone="error"] .fmf-text{color:#d4380d}
 .fmf-ball[data-tone="success"] .fmf-text{color:#009273}
+.fmf-backdrop{position:fixed;inset:0;z-index:80;background:transparent}
+.fmf-menu{position:fixed;z-index:81;width:360px;max-width:calc(100vw - 32px);max-height:min(70vh,560px);
+  display:flex;flex-direction:column;border-radius:14px;overflow:hidden;
+  background:var(--dsw-alias-bg-elevated,#fff);color:var(--dsw-alias-fg-default,#222);
+  border:1px solid var(--dsw-alias-border-default,#ddd);
+  box-shadow:0 18px 48px rgba(0,0,0,.30);font-size:13px}
+.fmf-menu-head{padding:14px 16px 10px;border-bottom:1px solid var(--dsw-alias-border-default,#eee)}
+.fmf-menu-title{font-weight:600;font-size:15px;margin:0 0 2px}
+.fmf-menu-hint{font-size:12px;opacity:.65;line-height:1.4}
+.fmf-menu-list{overflow:auto;padding:6px;flex:1}
+.fmf-menu-group{padding:8px 8px 4px;font-size:11px;font-weight:600;opacity:.55;text-transform:uppercase;letter-spacing:.04em}
+.fmf-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;margin:1px 0;border-radius:9px;
+  cursor:pointer;text-align:left;background:transparent;color:inherit;border:1px solid transparent;font:inherit}
+.fmf-item:hover{background:var(--dsw-alias-bg-hover,rgba(0,0,0,.05))}
+.fmf-item[disabled]{cursor:default;opacity:.6}
+.fmf-item[data-selected="1"]{border-color:#00b37e;background:rgba(0,179,126,.10)}
+.fmf-item-main{flex:1;min-width:0}
+.fmf-item-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fmf-item-sub{font-size:11px;opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.fmf-tag{flex:none;font-size:10px;line-height:1;padding:4px 6px;border-radius:6px;font-weight:600}
+.fmf-tag[data-kind="free"]{background:rgba(0,179,126,.15);color:#009273}
+.fmf-tag[data-kind="ok"]{background:rgba(0,120,212,.13);color:#0b6ab0}
+.fmf-tag[data-kind="bad"]{background:rgba(212,56,13,.12);color:#d4380d}
+.fmf-tag[data-kind="idle"]{background:rgba(120,120,120,.14);opacity:.75}
+.fmf-tag[data-kind="selected"]{background:#00b37e;color:#fff}
+.fmf-menu-foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--dsw-alias-border-default,#eee)}
+.fmf-btn{flex:1;padding:8px 10px;border-radius:9px;cursor:pointer;font:inherit;font-weight:500;
+  background:var(--dsw-alias-bg-active,rgba(0,0,0,.06));color:inherit;border:1px solid var(--dsw-alias-border-default,#ddd)}
+.fmf-btn:hover{filter:brightness(.97)}
+.fmf-btn:disabled{cursor:default;opacity:.6}
+.fmf-status{padding:8px 16px;font-size:12px;min-height:16px;opacity:.8}
+.fmf-status[data-tone="error"]{color:#d4380d;opacity:1}
+.fmf-status[data-tone="success"]{color:#009273;opacity:1}
 `
 
     function FreeBall(props) {
@@ -58,16 +133,23 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [text, setText] = React.useState(t('float.idle'))
       const [tone, setTone] = React.useState('neutral')
+      const [menuOpen, setMenuOpen] = React.useState(false)
       const aliveRef = React.useRef(true)
+      const suppressClickRef = React.useRef(false)
       React.useEffect(() => () => { aliveRef.current = false }, [])
 
+      const openMenu = () => { setMenuOpen(true) }
+
       const run = async () => {
+        // A synthesized click after a long-press (or on the backdrop) must not
+        // start a fresh probe; consume the flag once.
+        if (suppressClickRef.current) { suppressClickRef.current = false; return }
         if (busy) return
         setBusy(true)
         setTone('neutral')
         setText(t('float.probing', { n: '…' }))
         try {
-          const before = await fetch(`${API}/status`, { cache: 'no-store' }).then(r => r.json()).catch(() => ({}))
+          const before = await fetchStatus()
           setText(t('float.probing', { n: String(before?.checked ?? '…') }))
           const report = await fetch(`${API}/run`, {
             method: 'POST',
@@ -79,11 +161,12 @@ window.__ModuleLoader__.load({
             return data
           })
           if (!aliveRef.current) return
-          if (report?.selected?.name || report?.selected?.model) {
-            setText(t('float.result', { name: report.selected.name || report.selected.model }))
+          const sel = report?.selected
+          if (sel && sel.ok && (sel.name || sel.model)) {
+            setText(t('float.result', { name: sel.name || sel.model }))
             setTone('success')
-          } else if (report?.checked === 0 || (report?.available || []).length === 0) {
-            setText(t('float.none'))
+          } else if (sel && sel.ok === false) {
+            setText(t('float.error', { msg: sel.reason || 'switch failed' }))
             setTone('error')
           } else {
             setText(t('float.none'))
@@ -98,23 +181,224 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('button', {
-        type: 'button',
-        className: 'fmf-ball',
-        'data-busy': busy ? '1' : '0',
-        'data-tone': tone,
-        title: t('float.title'),
-        'aria-label': t('float.label'),
-        disabled: busy,
-        onClick: run,
-      },
-        h('span', { className: 'fmf-dot', 'aria-hidden': 'true' },
-          h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none' },
-            h('circle', { cx: 10.5, cy: 10.5, r: 6.5, stroke: 'currentColor', strokeWidth: 2 }),
-            h('line', { x1: 15.5, y1: 15.5, x2: 21, y2: 21, stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round' }),
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button',
+          className: 'fmf-ball',
+          'data-busy': busy ? '1' : '0',
+          'data-tone': tone,
+          title: t('float.title'),
+          'aria-label': t('float.label'),
+          disabled: busy,
+          onClick: run,
+          onContextMenu: e => { e.preventDefault(); openMenu() },
+          onKeyDown: e => {
+            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+              e.preventDefault(); openMenu()
+            }
+          },
+          'aria-haspopup': 'menu',
+          onTouchStart: (e) => {
+            const node = e.currentTarget
+            const timer = setTimeout(() => {
+              suppressClickRef.current = true
+              openMenu()
+              // Swallow the synthesized click that follows this touch; it may
+              // land on the button or on the menu backdrop.
+              const swallow = ev => { ev.stopPropagation(); ev.preventDefault() }
+              window.addEventListener('click', swallow, { capture: true, once: true })
+              setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400)
+            }, 550)
+            const clear = () => {
+              clearTimeout(timer)
+              node.removeEventListener('touchend', clear)
+              node.removeEventListener('touchmove', clear)
+              node.removeEventListener('touchcancel', clear)
+            }
+            node.addEventListener('touchend', clear, { once: true })
+            node.addEventListener('touchmove', clear, { once: true })
+            node.addEventListener('touchcancel', clear, { once: true })
+          },
+        },
+          h('span', { className: 'fmf-dot', 'aria-hidden': 'true' },
+            h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none' },
+              h('circle', { cx: 10.5, cy: 10.5, r: 6.5, stroke: 'currentColor', strokeWidth: 2 }),
+              h('line', { x1: 15.5, y1: 15.5, x2: 21, y2: 21, stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round' }),
+            ),
+          ),
+          h('span', { className: 'fmf-text' }, text),
+          h('span', { className: 'fmf-more', 'aria-hidden': 'true', title: t('menu.hint') }, '⋯'),
+        ),
+        menuOpen ? h(CatalogMenu, { t, getStatus: fetchStatus, run, onClose: () => setMenuOpen(false), onSelected: name => {
+          setText(t('float.result', { name }))
+          setTone('success')
+        } }) : null,
+      )
+    }
+
+    function CatalogMenu(props) {
+      const { t, getStatus, run, onClose, onSelected } = props
+      const [status, setStatus] = React.useState(null)
+      const [statusTone, setStatusTone] = React.useState('neutral')
+      const [loading, setLoading] = React.useState(true)
+      const [selecting, setSelecting] = React.useState(null)
+      const [catalog, setCatalog] = React.useState([])
+      const [available, setAvailable] = React.useState([])
+      const [failed, setFailed] = React.useState([])
+      const [selected, setSelected] = React.useState(null)
+      const menuRef = React.useRef(null)
+      const aliveRef = React.useRef(true)
+      const openedAtRef = React.useRef(Date.now())
+      React.useEffect(() => () => { aliveRef.current = false }, [])
+
+      // Ignore a backdrop click that arrives within 350ms — this is the
+      // synthesized click from the touch long-press that opened the menu.
+      const onBackdropClick = () => {
+        if (Date.now() - openedAtRef.current < 350) return
+        onClose()
+      }
+
+      const load = React.useCallback(async () => {
+        setLoading(true)
+        try {
+          const report = await getStatus()
+          if (!aliveRef.current) return
+          setCatalog(Array.isArray(report?.catalog) ? report.catalog : [])
+          setAvailable(report?.available || [])
+          setFailed(report?.failed || [])
+          setSelected(report?.selected || null)
+        } catch {
+          if (aliveRef.current) setCatalog([])
+        } finally {
+          if (aliveRef.current) setLoading(false)
+        }
+      }, [])
+      React.useEffect(() => { load() }, [load])
+
+      const groups = React.useMemo(() => {
+        const map = new Map()
+        for (const c of catalog) {
+          const key = c.providerName || c.provider || ''
+          if (!map.has(key)) map.set(key, [])
+          map.get(key).push(c)
+        }
+        return Array.from(map.entries())
+      }, [catalog])
+
+      const statusOf = (c) => {
+        if (selected && selected.provider === c.provider && selected.model === c.model) return { tag: t('menu.selected'), kind: 'selected' }
+        if (available.some(a => a.provider === c.provider && a.model === c.model)) return { tag: t('menu.probed'), kind: 'ok' }
+        if (failed.some(f => f.provider === c.provider && f.model === c.model)) return { tag: t('menu.failed'), kind: 'bad' }
+        return { tag: t('menu.unprobed'), kind: 'idle' }
+      }
+
+      const choose = async (c) => {
+        if (selecting) return
+        const key = c.provider + '::' + c.model
+        const name = c.name || c.model
+        setSelecting(key)
+        setStatus(t('menu.selecting'))
+        setStatusTone('neutral')
+        try {
+          const res = await fetch(`${API}/select`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ provider: c.provider, model: c.model }),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+          if (!aliveRef.current) return
+          if (data.ok) {
+            setStatus(t('float.result', { name }))
+            setStatusTone('success')
+            onSelected(name)
+          } else {
+            // The request succeeded but neither the session nor the default
+            // could actually be changed — surface the real reason.
+            setStatus(t('menu.switchError', { msg: data.reason || 'unknown' }))
+            setStatusTone('error')
+          }
+          await load()
+        } catch (err) {
+          if (!aliveRef.current) return
+          setStatus(t('menu.switchError', { msg: String(err?.message || err) }))
+          setStatusTone('error')
+        } finally {
+          if (aliveRef.current) setSelecting(null)
+        }
+      }
+
+      const refresh = async () => {
+        if (selecting) return
+        setStatus('')
+        setStatusTone('neutral')
+        await run()
+        await load()
+      }
+
+      return h('div', { className: 'fmf-backdrop', onClick: onBackdropClick, onContextMenu: e => { e.preventDefault(); onBackdropClick() } },
+        h('div', {
+          className: 'fmf-menu',
+          ref: menuRef,
+          onClick: e => e.stopPropagation(),
+          onContextMenu: e => e.preventDefault(),
+          style: (() => {
+            const width = Math.min(360, window.innerWidth - 32)
+            const height = Math.min(window.innerHeight * 0.7, 560)
+            const ball = document.querySelector('.fmf-ball')
+            let left = (window.innerWidth - width) / 2
+            let top = (window.innerHeight - height) / 2
+            if (ball) {
+              const r = ball.getBoundingClientRect()
+              left = Math.min(Math.max(12, r.left), window.innerWidth - width - 12)
+              top = r.top - 8 - height
+              if (top < 12) top = Math.min(r.bottom + 8, window.innerHeight - height - 12)
+            }
+            return {
+              left: `${Math.max(12, left)}px`,
+              top: `${Math.max(12, Math.min(top, window.innerHeight - height - 12))}px`,
+            }
+          })(),
+        },
+          h('div', { className: 'fmf-menu-head' },
+            h('div', { className: 'fmf-menu-title' }, t('menu.title')),
+            h('div', { className: 'fmf-menu-hint' }, t('menu.hint')),
+          ),
+          h('div', { className: 'fmf-menu-list' },
+            loading
+              ? h('div', { className: 'fmf-menu-group' }, t('menu.loading'))
+              : catalog.length === 0
+                ? h('div', { className: 'fmf-menu-group' }, t('menu.empty'))
+                : groups.map(([providerName, items]) => h(React.Fragment, { key: 'g-' + providerName },
+                    h('div', { className: 'fmf-menu-group' }, providerName),
+                    items.map(c => {
+                      const s = statusOf(c)
+                      const key = c.provider + '::' + c.model
+                      return h('button', {
+                        type: 'button',
+                        key: key,
+                        className: 'fmf-item',
+                        'data-selected': s.kind === 'selected' ? '1' : '0',
+                        disabled: !!selecting,
+                        title: `${c.provider} / ${c.model}`,
+                        onClick: () => choose(c),
+                      },
+                        h('span', { className: 'fmf-item-main' },
+                          h('div', { className: 'fmf-item-name' }, c.name || c.model),
+                          h('div', { className: 'fmf-item-sub' }, `${c.providerName || c.provider} · ${c.model}`),
+                        ),
+                        c.freeHint ? h('span', { className: 'fmf-tag', 'data-kind': 'free' }, t('menu.free')) : null,
+                        h('span', { className: 'fmf-tag', 'data-kind': s.kind }, s.tag),
+                      )
+                    }),
+                  )),
+          ),
+          status ? h('div', { className: 'fmf-status', 'data-tone': statusTone }, status) : null,
+          h('div', { className: 'fmf-menu-foot' },
+            h('button', { type: 'button', className: 'fmf-btn', disabled: !!selecting, onClick: refresh }, t('menu.refresh')),
+            h('button', { type: 'button', className: 'fmf-btn', onClick: onClose }, t('menu.close')),
           ),
         ),
-        h('span', { className: 'fmf-text' }, text),
       )
     }
 

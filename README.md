@@ -12,7 +12,9 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 ## Features / 功能
 
 - **Real probe, not guesswork / 真实探测**：every candidate gets a tiny chat request through DSH's `ctx.llm.stream`; a terminal `finish` reason of `stop`/`max-tokens`/`tool-calls` means usable, `error`/`aborted` means skipped.
-- **One button / 一个按钮**：a floating ball at bottom-right of the conversation area runs the whole probe-and-switch loop on click, and shows progress/result on the ball itself.
+- **One button / 一个按钮**：a floating ball at bottom-right of the conversation area runs the whole probe-and-switch loop on left click, and shows progress/result on the ball itself.
+- **Full model catalog / 完整模型目录**：right-click the ball (long-press on touch) to list **every** configured model grouped by provider, with free badge and probe status (`current`/`working`/`failed`/`unprobed`); click any entry to switch to it. The catalog is re-enumerated each time it opens.
+  **右键悬浮球**（触屏长按）可列出**所有**已配置模型，按服务商分组并显示免费标记与探测状态；点击任意一条即可切换，目录每次打开都会重新枚举。
 - **Summarized result / 结果汇总**：the probe report lists every working free model and every failed one with its error reason; the best one is applied to both the current session and the new-session default.
 - **Skip the dead ones / 自动跳过失效**：rate-limited, unauthorized, expired or unreachable models are recorded as failed and never selected.
 - **Local only / 纯本地**：no credentials are read or written; no external service is contacted beyond the model providers you already configured.
@@ -30,16 +32,16 @@ In the DSH Desktop app: **Plugins → Add plugin**, enter `dsh-free-model-finder
 ## Usage / 使用
 
 1. Configure your model providers in DSH as usual (WorkBuddy, open routes, free-model channels, etc.).
-2. Click the floating ball in the conversation area.
-3. The ball shows `Probing N models…`, then either `Switched to <model>` or `No working free model found`.
-4. Failed models are not selected; re-click any time to re-probe (usage limits may change results).
+2. **Left click** the floating ball in the conversation area: it shows `Probing N models…`, then either `Switched to <model>` or `No working free model found`.
+3. **Right click** the ball (long-press on touch): a catalog of all configured models appears. Click any model to switch the current session and the new-session default to it; use `Re-probe all` to run the full probe again.
+4. Failed models are not selected by the one-click probe; re-click any time to re-probe (usage limits may change results).
 
 ## How it decides / 判定逻辑
 
 1. **Enumerate** providers and models via `llm.listProviders()` / `llm.listModels()`.
 2. **Filter** candidates whose id/name looks free.
 3. **Probe** each candidate sequentially with `llm.stream({ maxTokens: 1 })` and a 12-second timeout.
-4. **Switch** the live session via `sessionController.selectModel()` and the new-session default via `agentDefaultModel.saveSelection()`.
+4. **Switch** the live session via `sessionController.selectModel()` and the new-session default via `agentDefaultModel.saveSelection()` — either left-click (best free model) or by picking one from the catalog (`POST /api/free-model-finder/select`).
 5. **Report** the full list of working / failed models through the floating ball tooltip and the `/api/free-model-finder/status` endpoint.
 
 The Host half exposes a local, authenticated JSON API under `/api/free-model-finder/*`; the floating ball calls it with `fetch`. Nothing is uploaded to a third party.

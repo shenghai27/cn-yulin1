@@ -1,16 +1,31 @@
 {
   "meta": {
     "title": "Free Model Finder",
-    "description": "Probes locally configured models with tiny real requests, skips dead ones, and switches the current session to the best working free model from a floating button.",
+    "description": "Probes locally configured models with tiny real requests, skips dead ones, and switches the current session to the best working free model from a floating button. Right-click the ball to list all models and pick any one.",
     "detail": "docs/DETAIL.md"
   },
   "float": {
     "label": "Find free model",
-    "title": "One-click free model finder",
+    "title": "Left click: probe & switch to a working free model; Right click: list all models to pick one",
     "idle": "Click to probe free models",
     "probing": "Probing {n} models…",
     "result": "Switched to {name}",
     "none": "No working free model found",
     "error": "Probe failed: {msg}"
+  },
+  "menu": {
+    "title": "All available models",
+    "hint": "Left click to re-probe · Right click to open this menu",
+    "loading": "Loading model catalog…",
+    "empty": "No models configured",
+    "free": "Free",
+    "probed": "Working",
+    "failed": "Failed",
+    "unprobed": "Unprobed",
+    "selected": "Current",
+    "refresh": "Re-probe all",
+    "selecting": "Switching…",
+    "switchError": "Switch failed: {msg}",
+    "close": "Close"
   }
 }
