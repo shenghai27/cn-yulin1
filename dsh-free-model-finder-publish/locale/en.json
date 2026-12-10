@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "title": "Free Model Finder",
+    "description": "Probes locally configured models with tiny real requests, skips dead ones, and switches the current session to the best working free model from a floating button.",
+    "detail": "docs/DETAIL.md"
+  },
+  "float": {
+    "label": "Find free model",
+    "title": "One-click free model finder",
+    "idle": "Click to probe free models",
+    "probing": "Probing {n} models…",
+    "result": "Switched to {name}",
+    "none": "No working free model found",
+    "error": "Probe failed: {msg}"
+  }
+}

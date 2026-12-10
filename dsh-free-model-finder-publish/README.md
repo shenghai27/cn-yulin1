@@ -1,0 +1,54 @@
+# Free Model Finder / 免费模型探测器
+
+[![dsh-plugin](https://img.shields.io/badge/dsh-plugin-blue)](https://github.com/topics/dsh-plugin)
+
+A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin that finds which of your locally connected models are **actually usable free models** — with real probe requests — and switches to the best one from a floating ball in the conversation area. Dead or rate-limited models are skipped automatically.
+
+用**真实探测请求**找出你本机已连接的大模型里哪些是**真正可用的免费模型**，并通过对话区的悬浮球一键切换到其中最优的一个；失效或被限流的模型自动跳过。
+
+> ⚠️ **Free vs paid / 免费与付费**：candidate models are selected from configured models whose name/id carries a free signal (`free`, `freebie`, `trial`, `:free`, `0-cost`). The final "usable" decision comes from an actual probe. If no free-hinted model exists, the plugin does not fall back to paid ones. Probe requests are tiny (`maxTokens: 1`) but a metered free-tier model could still bill a negligible amount.
+> 候选模型来自名称里带免费标识（`free`、`trial`、`:free` 等）的已配置模型；最终是否可用由真实请求判定。没有免费候选时不会回退到付费模型。探测请求极小（`maxTokens: 1`），但按量计费的免费档理论上仍可能产生极微量费用。
+
+## Features / 功能
+
+- **Real probe, not guesswork / 真实探测**：every candidate gets a tiny chat request through DSH's `ctx.llm.stream`; a terminal `finish` reason of `stop`/`max-tokens`/`tool-calls` means usable, `error`/`aborted` means skipped.
+- **One button / 一个按钮**：a floating ball at bottom-right of the conversation area runs the whole probe-and-switch loop on click, and shows progress/result on the ball itself.
+- **Summarized result / 结果汇总**：the probe report lists every working free model and every failed one with its error reason; the best one is applied to both the current session and the new-session default.
+- **Skip the dead ones / 自动跳过失效**：rate-limited, unauthorized, expired or unreachable models are recorded as failed and never selected.
+- **Local only / 纯本地**：no credentials are read or written; no external service is contacted beyond the model providers you already configured.
+
+## Install / 安装
+
+```sh
+dsh plugin --profile <your-profile> add dsh-free-model-finder
+```
+
+In the DSH Desktop app: **Plugins → Add plugin**, enter `dsh-free-model-finder`, install, then enable it. A floating ball appears in the conversation area.
+
+桌面端：**插件 → 添加插件**，输入 `dsh-free-model-finder`，安装并启用；对话区会出现悬浮球。
+
+## Usage / 使用
+
+1. Configure your model providers in DSH as usual (WorkBuddy, open routes, free-model channels, etc.).
+2. Click the floating ball in the conversation area.
+3. The ball shows `Probing N models…`, then either `Switched to <model>` or `No working free model found`.
+4. Failed models are not selected; re-click any time to re-probe (usage limits may change results).
+
+## How it decides / 判定逻辑
+
+1. **Enumerate** providers and models via `llm.listProviders()` / `llm.listModels()`.
+2. **Filter** candidates whose id/name looks free.
+3. **Probe** each candidate sequentially with `llm.stream({ maxTokens: 1 })` and a 12-second timeout.
+4. **Switch** the live session via `sessionController.selectModel()` and the new-session default via `agentDefaultModel.saveSelection()`.
+5. **Report** the full list of working / failed models through the floating ball tooltip and the `/api/free-model-finder/status` endpoint.
+
+The Host half exposes a local, authenticated JSON API under `/api/free-model-finder/*`; the floating ball calls it with `fetch`. Nothing is uploaded to a third party.
+
+## Requirements / 要求
+
+- DSH with the Web Client and `webServer`, `llm`, `agents`, `sessionController`, `agentDefaultModel` services (tested on DSH 0.2.2).
+- At least one configured model provider.
+
+## License
+
+MIT

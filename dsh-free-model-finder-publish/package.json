@@ -1,0 +1,47 @@
+{
+  "name": "dsh-free-model-finder",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Probes locally configured DSH models with tiny real requests, skips dead ones, and switches the current session to the best working free model from a floating button.",
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin",
+    "free-model",
+    "model-finder"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shenghai27/cn-yulin1.git"
+  },
+  "homepage": "https://github.com/shenghai27/cn-yulin1#readme",
+  "bugs": {
+    "url": "https://github.com/shenghai27/cn-yulin1/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "assets/icon-192.png"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
