@@ -15,6 +15,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 - **One button / 一个按钮**：a floating ball at bottom-right of the conversation area runs the whole probe-and-switch loop on left click, and shows progress/result on the ball itself.
 - **Full model catalog / 完整模型目录**：right-click the ball (long-press on touch) to list **every** configured model grouped by provider, with free badge and probe status (`current`/`working`/`failed`/`unprobed`); click any entry to switch to it. The catalog is re-enumerated each time it opens.
   **右键悬浮球**（触屏长按）可列出**所有**已配置模型，按服务商分组并显示免费标记与探测状态；点击任意一条即可切换，目录每次打开都会重新枚举。
+- **Drag it anywhere / 可自由拖动**：press and drag the ball to any spot in the window (mouse or touch); the position is remembered in `localStorage` and re-clamped whenever the window resizes. A drag never triggers a probe. The catalog's `⤢` button puts it back to the default spot.
+  按住悬浮球拖动即可把它挪到窗口任意位置（鼠标或触摸均可）；位置会记住，窗口尺寸变化时自动拉回可见范围；拖动不会触发探测。目录底部的 `⤢` 按钮可把悬浮球复位到默认位置。
 - **Summarized result / 结果汇总**：the probe report lists every working free model and every failed one with its error reason; the best one is applied to both the current session and the new-session default.
 - **Skip the dead ones / 自动跳过失效**：rate-limited, unauthorized, expired or unreachable models are recorded as failed and never selected.
 - **Local only / 纯本地**：no credentials are read or written; no external service is contacted beyond the model providers you already configured.
@@ -34,7 +36,10 @@ In the DSH Desktop app: **Plugins → Add plugin**, enter `dsh-free-model-finder
 1. Configure your model providers in DSH as usual (WorkBuddy, open routes, free-model channels, etc.).
 2. **Left click** the floating ball in the conversation area: it shows `Probing N models…`, then either `Switched to <model>` or `No working free model found`.
 3. **Right click** the ball (long-press on touch): a catalog of all configured models appears. Click any model to switch the current session and the new-session default to it; use `Re-probe all` to run the full probe again.
-4. Failed models are not selected by the one-click probe; re-click any time to re-probe (usage limits may change results).
+4. **Drag** the ball wherever you like — the position survives restarts, and the ball is pulled back into view when the window resizes; a drag never triggers a probe. The catalog's `⤢` button (or clearing the `free-model-finder:ball-pos` `localStorage` key) restores the default bottom-right spot.
+5. Failed models are not selected by the one-click probe; re-click any time to re-probe (usage limits may change results).
+
+拖动悬浮球即可把它挪到窗口任意位置，位置会记住；目录底部的 `⤢` 按钮、或清理 `localStorage` 中的 `free-model-finder:ball-pos`，可恢复右下角默认位置。
 
 ## How it decides / 判定逻辑
 

@@ -32,8 +32,9 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         'float.label': '找免费模型',
-        'float.title': '左键：一键探测并切换到可用的免费模型；右键：列出所有模型并手动选择',
+        'float.title': '左键：一键探测并切换到可用的免费模型；右键：列出所有模型并手动选择；按住可拖动到窗口任意位置',
         'float.idle': '点击探测免费模型',
+        'float.reset': '悬浮球已复位',
         'float.probing': '正在探测 {n} 个模型…',
         'float.result': '已切换到 {name}',
         'float.none': '未找到可用的免费模型',
@@ -50,12 +51,14 @@ window.__ModuleLoader__.load({
         'menu.refresh': '重新探测全部',
         'menu.selecting': '正在切换…',
         'menu.switchError': '切换失败：{msg}',
+        'menu.resetPos': '悬浮球复位',
         'menu.close': '关闭',
       },
       en: {
         'float.label': 'Find free model',
-        'float.title': 'Left click: probe & switch to a working free model; Right click: list all models to pick one',
+        'float.title': 'Left click: probe & switch to a working free model; Right click: list all models to pick one; drag to move it anywhere',
         'float.idle': 'Click to probe free models',
+        'float.reset': 'Floating ball reset',
         'float.probing': 'Probing {n} models…',
         'float.result': 'Switched to {name}',
         'float.none': 'No working free model found',
@@ -72,18 +75,53 @@ window.__ModuleLoader__.load({
         'menu.refresh': 'Re-probe all',
         'menu.selecting': 'Switching…',
         'menu.switchError': 'Switch failed: {msg}',
+        'menu.resetPos': 'Reset ball position',
         'menu.close': 'Close',
       },
     }
 
+    // ---- floating ball position (draggable anywhere in the window) ----
+    const POS_KEY = 'free-model-finder:ball-pos'
+    const EDGE = 6
+    const DRAG_TRIGGER = 4
+
+    const clampToViewport = (left, top, w, h) => {
+      const maxLeft = Math.max(EDGE, window.innerWidth - w - EDGE)
+      const maxTop = Math.max(EDGE, window.innerHeight - h - EDGE)
+      return {
+        left: Math.min(Math.max(EDGE, left), maxLeft),
+        top: Math.min(Math.max(EDGE, top), maxTop),
+      }
+    }
+
+    const readStoredPos = () => {
+      try {
+        const raw = window.localStorage.getItem(POS_KEY)
+        if (!raw) return null
+        const p = JSON.parse(raw)
+        if (typeof p?.left !== 'number' || typeof p?.top !== 'number') return null
+        return { left: p.left, top: p.top }
+      } catch { return null }
+    }
+
+    const saveStoredPos = (pos) => {
+      try {
+        if (pos) window.localStorage.setItem(POS_KEY, JSON.stringify({ left: Math.round(pos.left), top: Math.round(pos.top) }))
+        else window.localStorage.removeItem(POS_KEY)
+      } catch { /* storage unavailable: position stays for this session only */ }
+    }
+
     const CSS = `
 .fmf-ball{position:fixed;right:24px;bottom:112px;z-index:60;display:flex;align-items:center;gap:8px;
-  padding:9px 14px 9px 10px;border-radius:999px;cursor:pointer;user-select:none;
+  padding:9px 14px 9px 10px;border-radius:999px;cursor:grab;user-select:none;touch-action:none;
   background:var(--dsw-alias-bg-elevated,#fff);color:var(--dsw-alias-fg-default,#222);
   border:1px solid var(--dsw-alias-border-default,#ddd);
   box-shadow:0 6px 22px rgba(0,0,0,.18);font-size:13px;line-height:1;transition:transform .12s ease,box-shadow .12s ease}
+.fmf-ball[data-pos="free"]{right:auto;bottom:auto}
 .fmf-ball:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,0,0,.24)}
-.fmf-ball:disabled{cursor:default;opacity:.85}
+.fmf-ball[aria-disabled="true"]{cursor:grab;opacity:.85}
+.fmf-ball[data-dragging="1"]{cursor:grabbing;transition:none;transform:none;z-index:82;box-shadow:0 16px 38px rgba(0,0,0,.30)}
+.fmf-ball[data-dragging="1"]:hover{transform:none}
 .fmf-dot{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   background:linear-gradient(135deg,#009273,#00b37e);color:#fff;flex:none}
 .fmf-dot svg{display:block}
@@ -122,6 +160,7 @@ window.__ModuleLoader__.load({
 .fmf-btn{flex:1;padding:8px 10px;border-radius:9px;cursor:pointer;font:inherit;font-weight:500;
   background:var(--dsw-alias-bg-active,rgba(0,0,0,.06));color:inherit;border:1px solid var(--dsw-alias-border-default,#ddd)}
 .fmf-btn:hover{filter:brightness(.97)}
+.fmf-btn-slim{flex:none;padding:8px 11px;opacity:.8}
 .fmf-btn:disabled{cursor:default;opacity:.6}
 .fmf-status{padding:8px 16px;font-size:12px;min-height:16px;opacity:.8}
 .fmf-status[data-tone="error"]{color:#d4380d;opacity:1}
@@ -134,9 +173,91 @@ window.__ModuleLoader__.load({
       const [text, setText] = React.useState(t('float.idle'))
       const [tone, setTone] = React.useState('neutral')
       const [menuOpen, setMenuOpen] = React.useState(false)
+      const [pos, setPos] = React.useState(readStoredPos)
+      const [dragging, setDragging] = React.useState(false)
       const aliveRef = React.useRef(true)
       const suppressClickRef = React.useRef(false)
+      const ballRef = React.useRef(null)
+      const dragRef = React.useRef(null)
+      const posRef = React.useRef(pos)
+      posRef.current = pos
       React.useEffect(() => () => { aliveRef.current = false }, [])
+
+      // Keep a remembered position inside the current window, and pull it back
+      // in when the window is resized or the viewport shrinks.
+      const keepInView = React.useCallback(() => {
+        const cur = posRef.current
+        if (!cur) return
+        const el = ballRef.current
+        const w = el ? el.offsetWidth : 180
+        const h = el ? el.offsetHeight : 44
+        const next = clampToViewport(cur.left, cur.top, w, h)
+        if (Math.round(next.left) !== Math.round(cur.left) || Math.round(next.top) !== Math.round(cur.top)) {
+          setPos(next)
+          saveStoredPos(next)
+        }
+      }, [])
+      React.useEffect(() => { keepInView() }, [])
+      React.useEffect(() => {
+        window.addEventListener('resize', keepInView)
+        return () => window.removeEventListener('resize', keepInView)
+      }, [keepInView])
+
+      const onPointerDown = (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return
+        const el = ballRef.current || e.currentTarget
+        const rect = el.getBoundingClientRect()
+        dragRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          moved: false,
+        }
+        try { el.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+      }
+
+      const onPointerMove = (e) => {
+        const d = dragRef.current
+        if (!d || d.pointerId !== e.pointerId) return
+        const dx = e.clientX - d.startX
+        const dy = e.clientY - d.startY
+        if (!d.moved) {
+          if (Math.hypot(dx, dy) < DRAG_TRIGGER) return
+          d.moved = true
+          setDragging(true)
+        }
+        if (e.cancelable) e.preventDefault()
+        const next = clampToViewport(d.left + dx, d.top + dy, d.width, d.height)
+        d.last = next
+        setPos(next)
+      }
+
+      const finishDrag = (e) => {
+        const d = dragRef.current
+        if (!d) return
+        dragRef.current = null
+        const el = e?.currentTarget
+        try {
+          if (el && el.hasPointerCapture && el.hasPointerCapture(d.pointerId)) el.releasePointerCapture(d.pointerId)
+        } catch { /* ignore */ }
+        if (!d.moved) return
+        // A drag must not be mistaken for a click that starts a new probe.
+        suppressClickRef.current = true
+        setTimeout(() => { suppressClickRef.current = false }, 400)
+        setDragging(false)
+        saveStoredPos(d.last || posRef.current)
+      }
+
+      const resetPos = () => {
+        setPos(null)
+        saveStoredPos(null)
+        setText(t('float.reset'))
+        setTone('neutral')
+      }
 
       const openMenu = () => { setMenuOpen(true) }
 
@@ -185,12 +306,20 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: 'fmf-ball',
+          ref: ballRef,
+          'data-pos': pos ? 'free' : 'anchored',
           'data-busy': busy ? '1' : '0',
+          'data-dragging': dragging ? '1' : '0',
           'data-tone': tone,
+          style: pos ? { left: `${Math.round(pos.left)}px`, top: `${Math.round(pos.top)}px` } : undefined,
           title: t('float.title'),
           'aria-label': t('float.label'),
-          disabled: busy,
+          'aria-disabled': busy ? 'true' : 'false',
           onClick: run,
+          onPointerDown,
+          onPointerMove,
+          onPointerUp: finishDrag,
+          onPointerCancel: finishDrag,
           onContextMenu: e => { e.preventDefault(); openMenu() },
           onKeyDown: e => {
             if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
@@ -229,7 +358,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'fmf-text' }, text),
           h('span', { className: 'fmf-more', 'aria-hidden': 'true', title: t('menu.hint') }, '⋯'),
         ),
-        menuOpen ? h(CatalogMenu, { t, getStatus: fetchStatus, run, onClose: () => setMenuOpen(false), onSelected: name => {
+        menuOpen ? h(CatalogMenu, { t, getStatus: fetchStatus, run, onResetPos: resetPos, onClose: () => setMenuOpen(false), onSelected: name => {
           setText(t('float.result', { name }))
           setTone('success')
         } }) : null,
@@ -237,7 +366,7 @@ window.__ModuleLoader__.load({
     }
 
     function CatalogMenu(props) {
-      const { t, getStatus, run, onClose, onSelected } = props
+      const { t, getStatus, run, onClose, onSelected, onResetPos } = props
       const [status, setStatus] = React.useState(null)
       const [statusTone, setStatusTone] = React.useState('neutral')
       const [loading, setLoading] = React.useState(true)
@@ -396,6 +525,7 @@ window.__ModuleLoader__.load({
           status ? h('div', { className: 'fmf-status', 'data-tone': statusTone }, status) : null,
           h('div', { className: 'fmf-menu-foot' },
             h('button', { type: 'button', className: 'fmf-btn', disabled: !!selecting, onClick: refresh }, t('menu.refresh')),
+            h('button', { type: 'button', className: 'fmf-btn fmf-btn-slim', title: t('menu.resetPos'), onClick: onResetPos }, '⤢'),
             h('button', { type: 'button', className: 'fmf-btn', onClick: onClose }, t('menu.close')),
           ),
         ),

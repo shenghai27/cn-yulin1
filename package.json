@@ -1,6 +1,6 @@
 {
   "name": "dsh-free-model-finder",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": false,
   "type": "module",
   "description": "Probes locally configured DSH models with tiny real requests, skips dead ones, and switches the current session to the best working free model from a floating button.",

@@ -238,6 +238,19 @@ export function apply(ctx) {
       }
       try {
         if (path === '/candidates' && method === 'GET') return send(200, { candidates: await enumerate() })
+        if (path === '/providers' && method === 'GET') {
+          const registered = llm.listProviders ? llm.listProviders() : []
+          const configurable = typeof llm.listConfigurableProviders === 'function' ? await llm.listConfigurableProviders() : []
+          const arkModels = await llm.listModels('doubao-ark').then(m => ({ ok: true, models: m })).catch(e => ({ ok: false, error: String(e?.message || e) }))
+          return send(200, { registered, configurable, arkModels })
+        }
+        if (path === '/probe' && method === 'GET') {
+          const provider = url.searchParams.get('provider') || 'doubao-ark'
+          const model = url.searchParams.get('model') || 'ep-20261211010621-gh8zw'
+          const signal = new AbortController().signal
+          const result = await probeOne({ provider, model }, signal)
+          return send(200, { provider, model, ...result })
+        }
         if (path === '/status' && method === 'GET') return send(200, lastReport)
         if (path === '/run' && method === 'POST') {
           const controller = new AbortController()

@@ -6,8 +6,9 @@
   },
   "float": {
     "label": "Find free model",
-    "title": "Left click: probe & switch to a working free model; Right click: list all models to pick one",
+    "title": "Left click: probe & switch to a working free model; Right click: list all models to pick one; drag to move it anywhere",
     "idle": "Click to probe free models",
+    "reset": "Floating ball reset",
     "probing": "Probing {n} models…",
     "result": "Switched to {name}",
     "none": "No working free model found",
@@ -26,6 +27,7 @@
     "refresh": "Re-probe all",
     "selecting": "Switching…",
     "switchError": "Switch failed: {msg}",
+    "resetPos": "Reset ball position",
     "close": "Close"
   }
 }
