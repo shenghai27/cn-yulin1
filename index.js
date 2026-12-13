@@ -133,7 +133,7 @@ export function apply(ctx) {
     // Prefer the most recently created live agent; its session is the one a
     // floating global button most plausibly applies to.
     const agent = agents.reduce((a, b) => ((b?.createdAt ?? 0) >= (a?.createdAt ?? 0) ? b : a), agents[0])
-    return agent?.session?.id || agent?.sessionId || undefined
+    return agent?.session?.id || agent?.sessionId || agent?.id || undefined
   }
 
   async function switchModel(selection, signal) {
@@ -146,7 +146,7 @@ export function apply(ctx) {
     const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : undefined
     if (sessionId && controller && typeof controller.selectModel === 'function') {
       try {
-        await controller.selectModel({ sessionId, ...next }, signal)
+        await controller.selectModel({ sessionId, ...next })
         result.session = 'ok'
       } catch (err) {
         result.session = 'failed'

@@ -25,3 +25,7 @@
 - 探测请求本身极短，但如果候选模型按量计费，可能产生极微量费用。
 - 只对已在本机配置并注册的模型生效；未配置的模型不会被探测。
 - 切换当前会话使用 DSH 的会话模型选择接口；不修改任何服务商的密钥或配置。若会话与默认模型服务均不可用，会如实提示切换失败原因，而不是误报成功。
+
+## 兼容性 / Compatibility
+
+- 适配 DeepSeek Harness 0.3.0-rc.1：模型目录通过 llm.listProviders() / llm.listModels() 枚举，会话切换使用 sessionController.selectModel()，默认模型使用 gentDefaultModel.saveSelection()。ngines.dsh 声明为 ^0.3.0-rc.1。

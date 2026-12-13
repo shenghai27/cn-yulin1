@@ -53,7 +53,7 @@ The Host half exposes a local, authenticated JSON API under `/api/free-model-fin
 
 ## Requirements / 要求
 
-- DSH with the Web Client and `webServer`, `llm`, `agents`, `sessionController`, `agentDefaultModel` services (tested on DSH 0.2.2).
+- DSH with the Web Client and `webServer`, `llm`, `agents`, `sessionController`, `agentDefaultModel` services (tested on DSH 0.3.0-rc.1).
 - At least one configured model provider.
 
 ## License
