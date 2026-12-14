@@ -6,8 +6,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 
 用**真实探测请求**找出你本机已连接的大模型里哪些是**真正可用的免费模型**，并通过对话区的悬浮球一键切换到其中最优的一个；失效或被限流的模型自动跳过。
 
-> ⚠️ **Free vs paid / 免费与付费**：candidate models are selected from configured models whose name/id carries a free signal (`free`, `freebie`, `trial`, `:free`, `0-cost`). The final "usable" decision comes from an actual probe. If no free-hinted model exists, the plugin does not fall back to paid ones. Probe requests are tiny (`maxTokens: 1`) but a metered free-tier model could still bill a negligible amount.
-> 候选模型来自名称里带免费标识（`free`、`trial`、`:free` 等）的已配置模型；最终是否可用由真实请求判定。没有免费候选时不会回退到付费模型。探测请求极小（`maxTokens: 1`），但按量计费的免费档理论上仍可能产生极微量费用。
+> ⚠️ **Free vs paid / 免费与付费**：candidate models are selected from configured models whose name/id carries a free signal (`free`, `freebie`, `trial`, `:free`, `0-cost`). The final "usable" decision comes from an actual probe. If no free-hinted model exists, the plugin does not fall back to paid ones. Probe requests are tiny (`maxTokens: 128`) but a metered free-tier model could still bill a negligible amount.
+> 候选模型来自名称里带免费标识（`free`、`trial`、`:free` 等）的已配置模型；最终是否可用由真实请求判定。没有免费候选时不会回退到付费模型。探测请求极小（`maxTokens: 128`），但按量计费的免费档理论上仍可能产生极微量费用。
 
 ## Features / 功能
 
@@ -45,9 +45,11 @@ In the DSH Desktop app: **Plugins → Add plugin**, enter `dsh-free-model-finder
 
 1. **Enumerate** providers and models via `llm.listProviders()` / `llm.listModels()`.
 2. **Filter** candidates whose id/name looks free.
-3. **Probe** each candidate sequentially with `llm.stream({ maxTokens: 1 })` and a 12-second timeout.
+3. **Probe** each candidate sequentially with `llm.stream({ maxTokens: 128 })` and a 12-second timeout. A generous token cap keeps reasoning models (which reserve output for thinking) from being falsely marked dead; aborted/timed-out probes are recorded as *unprobed*, never as failed.
 4. **Switch** the live session via `sessionController.selectModel()` and the new-session default via `agentDefaultModel.saveSelection()` — either left-click (best free model) or by picking one from the catalog (`POST /api/free-model-finder/select`).
 5. **Report** the full list of working / failed models through the floating ball tooltip and the `/api/free-model-finder/status` endpoint.
+
+Switching is only reported as successful when the live session was actually selected; saving only the new-session default is surfaced as a partial result, not a false "switched" message.
 
 The Host half exposes a local, authenticated JSON API under `/api/free-model-finder/*`; the floating ball calls it with `fetch`. Nothing is uploaded to a third party.
 

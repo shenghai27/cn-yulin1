@@ -17,12 +17,19 @@
 
 const API_PREFIX = '/api/free-model-finder'
 
-// Candidates whose model id / name looks free. Config metadata (creditMultiplier
-// 0, promos) is read when the settings document exposes it, but the final
-// decision is the real probe result.
+// A probe is a liveness check, not a benchmark. Reasoning models reserve output
+// for thinking; too-small a cap makes healthy models reject the request.
+const PROBE_TIMEOUT_MS = 12000
+const PROBE_MAX_TOKENS = 128
+
+// Candidates whose model id / name carries a free hint. Word boundaries keep
+// "freedom" / "not-free-tier" from being treated as free, because one false
+// positive would exclude every other candidate from the probe pool.
 function looksFree(id, name) {
   const s = `${id || ''} ${name || ''}`.toLowerCase()
-  return /(^|[-_:.\s])(free|freebie|trial)([-_:.\s]|$)|free|gratis|0-cost|zerocost/.test(s)
+  // Reject explicit negations first ("not free", "non-free", "no free tier").
+  if (/(?:not|non|no)-?(?:a-?)?[-_\s]?free/.test(s)) return false
+  return /(^|[^a-z0-9])(free|freebie|trial|gratis)([^a-z0-9]|$)|(^|[^a-z0-9])0-?cost([^a-z0-9]|$)|zero-?cost/.test(s)
 }
 
 function failureOf(chunk) {
@@ -52,6 +59,7 @@ export function apply(ctx) {
 
   async function enumerate() {
     const providers = []
+    const catalogErrors = []
     try {
       const list = llm.listProviders ? llm.listProviders() : []
       for (const p of Array.isArray(list) ? list : []) {
@@ -59,12 +67,15 @@ export function apply(ctx) {
       }
     } catch { /* provider registry unavailable */ }
 
-    // Also include configurable provider routes that are dormant but configured.
+    // Only include configurable routes that are actually declared/configured.
+    // listConfigurableProviders() also returns never-configured catalog entries;
+    // those have no adapter and would only produce NO_ADAPTER noise below.
     try {
       if (typeof llm.listConfigurableProviders === 'function') {
         const extra = llm.listConfigurableProviders() || []
         for (const c of extra) {
-          if (c && typeof c.provider === 'string' && !providers.some(x => x.provider === c.provider)) {
+          if (c && typeof c.provider === 'string' && c.declared !== false
+            && !providers.some(x => x.provider === c.provider)) {
             providers.push({ provider: c.provider, name: c.displayName || c.provider })
           }
         }
@@ -86,19 +97,27 @@ export function apply(ctx) {
             badge: m.badge ? (typeof m.badge.text === 'string' ? m.badge.text : m.badge.text?.en || '') : '',
           })
         }
-      } catch { /* provider has no catalog; skip */ }
+      } catch (err) {
+        // A dormant/unregistered route is expected; a failure for a registered
+        // route is real information the caller should see, not a silent drop.
+        const code = String(err?.code || err?.message || err || 'UNKNOWN')
+        if (code !== 'NO_ADAPTER') catalogErrors.push({ provider: p.provider, error: code })
+      }
     }
-    return out
+    return { models: out, catalogErrors }
   }
 
   async function probeOne(entry, signal) {
     const controller = new AbortController()
     const onAbort = () => controller.abort()
+    let externalAbort = false
     if (signal) {
-      if (signal.aborted) controller.abort()
+      if (signal.aborted) { controller.abort(); externalAbort = true }
       else signal.addEventListener('abort', onAbort, { once: true })
     }
-    const timer = setTimeout(() => controller.abort(), 12000)
+    let timedOut = false
+    const onTimeout = () => { timedOut = true; controller.abort() }
+    const timer = setTimeout(onTimeout, PROBE_TIMEOUT_MS)
     let terminal = 'unknown'
     let failure
     try {
@@ -106,8 +125,7 @@ export function apply(ctx) {
         provider: entry.provider,
         model: entry.model,
         messages: [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }],
-        maxTokens: 1,
-        temperature: 0,
+        maxTokens: PROBE_MAX_TOKENS,
         signal: controller.signal,
       })) {
         if (chunk && chunk.type === 'finish') {
@@ -124,16 +142,25 @@ export function apply(ctx) {
       if (signal) signal.removeEventListener('abort', onAbort)
     }
     const ok = terminal === 'stop' || terminal === 'max-tokens' || terminal === 'tool-calls'
-    return { ok, terminal, failure: failure ? String(failure.code || failure.message || 'error') : undefined }
+    // Aborted/time-limited is "unknown", never a dead model: it only means we
+    // stopped waiting, not that the provider rejected the request.
+    const aborted = !ok && (timedOut || externalAbort || signal?.aborted || terminal === 'aborted')
+    return {
+      ok,
+      aborted,
+      terminal,
+      failure: failure ? String(failure.code || failure.message || 'error') : undefined,
+    }
   }
 
   function currentSessionId() {
     const agents = typeof ctx.agents?.list === 'function' ? ctx.agents.list() : []
     if (!agents.length) return undefined
-    // Prefer the most recently created live agent; its session is the one a
-    // floating global button most plausibly applies to.
-    const agent = agents.reduce((a, b) => ((b?.createdAt ?? 0) >= (a?.createdAt ?? 0) ? b : a), agents[0])
-    return agent?.session?.id || agent?.sessionId || agent?.id || undefined
+    // DSH's Agent has no public createdAt; prefer the session header timestamp
+    // when available, otherwise take the last registered live agent.
+    const created = a => Number(a?.session?.header?.createdAt ?? a?.createdAt ?? 0)
+    const agent = agents.reduce((a, b) => (created(b) >= created(a) ? b : a), agents[0])
+    return agent?.session?.id || agent?.id || undefined
   }
 
   async function switchModel(selection, signal) {
@@ -165,17 +192,22 @@ export function apply(ctx) {
       }
     }
 
-    result.ok = result.session === 'ok' || result.default === 'ok'
+    // Only claim a session switch when the live session was actually selected.
+    // selectModel() persists the default itself, so a default-only write is a
+    // partial result, not a successful session switch.
+    result.ok = result.session === 'ok'
+    result.partial = !result.ok && result.default === 'ok'
     if (!result.ok) {
       result.reason = result.session === 'failed'
         ? result.sessionError
-        : (result.default === 'failed' ? result.defaultError : 'No model selection service available')
+        : (result.partial ? 'Default model saved, but no live session was switched'
+          : (result.default === 'failed' ? result.defaultError : 'No model selection service available'))
     }
     return result
   }
 
   async function run(signal) {
-    const candidates = await enumerate()
+    const { models: candidates, catalogErrors } = await enumerate()
     if (candidates.length === 0) {
       lastReport = { at: Date.now(), status: 'done', checked: 0, catalog: [], available: [], failed: [], selected: null, message: 'No configured models' }
       return lastReport
@@ -185,11 +217,13 @@ export function apply(ctx) {
     const available = []
     const failed = []
     let selected = null
+    let aborted = false
 
     // Sequential probing keeps provider rate limits and cost low.
     for (const entry of pool) {
       if (signal?.aborted) break
       const result = await probeOne(entry, signal)
+      if (result.aborted) { aborted = true; continue }
       if (result.ok) available.push({ ...entry, terminal: result.terminal })
       else failed.push({ ...entry, error: result.failure || result.terminal })
     }
@@ -202,9 +236,10 @@ export function apply(ctx) {
 
     lastReport = {
       at: Date.now(),
-      status: 'done',
+      status: aborted ? 'aborted' : 'done',
       checked: pool.length,
       catalog: candidates,
+      catalogErrors,
       available: available.map(a => ({ provider: a.provider, model: a.model, name: a.name })),
       failed: failed.map(f => ({ provider: f.provider, model: f.model, name: f.name, error: f.error })),
       selected,
@@ -216,7 +251,8 @@ export function apply(ctx) {
     const applied = await switchModel({ provider, model })
     // Always re-enumerate so the catalog reflects current configuration even
     // when the menu was opened before a config change.
-    let catalog = await enumerate()
+    const { models: enumerated } = await enumerate()
+    let catalog = enumerated
     if (!catalog.length) catalog = lastReport.catalog || []
     const entry = catalog.find(c => c.provider === provider && c.model === model)
       || { provider, model, name: model }
@@ -237,7 +273,10 @@ export function apply(ctx) {
         res.end(JSON.stringify(payload))
       }
       try {
-        if (path === '/candidates' && method === 'GET') return send(200, { candidates: await enumerate() })
+        if (path === '/candidates' && method === 'GET') {
+          const { models, catalogErrors } = await enumerate()
+          return send(200, { candidates: models, catalogErrors })
+        }
         if (path === '/providers' && method === 'GET') {
           const registered = llm.listProviders ? llm.listProviders() : []
           const configurable = typeof llm.listConfigurableProviders === 'function' ? await llm.listConfigurableProviders() : []
@@ -245,20 +284,28 @@ export function apply(ctx) {
           return send(200, { registered, configurable, arkModels })
         }
         if (path === '/probe' && method === 'GET') {
-          const provider = url.searchParams.get('provider') || 'doubao-ark'
-          const model = url.searchParams.get('model') || 'ep-20261211010621-gh8zw'
-          const signal = new AbortController().signal
-          const result = await probeOne({ provider, model }, signal)
-          return send(200, { provider, model, ...result })
+          const provider = url.searchParams.get('provider') || ''
+          const model = url.searchParams.get('model') || ''
+          if (!provider || !model) return send(400, { error: 'provider and model query parameters are required' })
+          const controller = new AbortController()
+          const onAbort = () => controller.abort()
+          req.once('aborted', onAbort)
+          try {
+            const result = await probeOne({ provider, model }, controller.signal)
+            return send(200, { provider, model, ...result })
+          } finally { req.removeListener('aborted', onAbort) }
         }
         if (path === '/status' && method === 'GET') return send(200, lastReport)
         if (path === '/run' && method === 'POST') {
           const controller = new AbortController()
           const onAbort = () => controller.abort()
           req.once('aborted', onAbort)
-          res.once('close', onAbort)
+          // `res` 'close' also fires on a normal completed response in Node >= 16;
+          // only forward a genuine mid-flight disconnect.
+          const onResClose = () => { if (!res.writableEnded) onAbort() }
+          res.once('close', onResClose)
           try { return send(200, await run(controller.signal)) }
-          finally { req.removeListener('aborted', onAbort); res.removeListener('close', onAbort) }
+          finally { req.removeListener('aborted', onAbort); res.removeListener('close', onResClose) }
         }
         if (path === '/select' && method === 'POST') {
           const raw = await readBody(req)

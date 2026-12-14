@@ -5,7 +5,8 @@
 ## 它做什么
 
 - 枚举当前配置里已注册的模型服务商与模型。
-- 对每个候选模型发送一个极小的真实推理请求（`maxTokens: 1`），以实际返回结果判定是否可用；请求失败（失效、欠费、鉴权失败、限流等）的模型会被自动跳过。
+- 对每个候选模型发送一个极小的真实推理请求（`maxTokens: 128`），以实际返回结果判定是否可用；请求失败（失效、欠费、鉴权失败、限流等）的模型会被自动跳过。
+- 探测有 12 秒超时；超时/中断的模型记为「未探测」而非「失效」，不会因为响应慢就被误判为不可用。探测请求保留足够的输出额度（128 tokens），避免推理模型因思考占用输出而被误判失败。
 - 把所有探测通过的免费模型汇总，并把当前会话切换到第一个可用的免费模型；同时更新新会话的默认模型。
 
 ## 使用方法
@@ -28,4 +29,4 @@
 
 ## 兼容性 / Compatibility
 
-- 适配 DeepSeek Harness 0.3.0-rc.1：模型目录通过 llm.listProviders() / llm.listModels() 枚举，会话切换使用 sessionController.selectModel()，默认模型使用 gentDefaultModel.saveSelection()。ngines.dsh 声明为 ^0.3.0-rc.1。
+- 适配 DeepSeek Harness 0.3.0-rc.1：模型目录通过 llm.listProviders() / llm.listModels() 枚举，会话切换使用 sessionController.selectModel()，默认模型使用 agentDefaultModel.saveSelection()。engines.dsh 声明为 ^0.3.0-rc.1。
