@@ -15,6 +15,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 - **One button / 一个按钮**：a floating ball at bottom-right of the conversation area runs the whole probe-and-switch loop on left click, and shows progress/result on the ball itself.
 - **Full model catalog / 完整模型目录**：right-click the ball (long-press on touch) to list **every** configured model grouped by provider, with free badge and probe status (`current`/`working`/`failed`/`unprobed`); click any entry to switch to it. The catalog is re-enumerated each time it opens.
   **右键悬浮球**（触屏长按）可列出**所有**已配置模型，按服务商分组并显示免费标记与探测状态；点击任意一条即可切换，目录每次打开都会重新枚举。
+- **Edge dock / 靠边停靠**：drag the ball to the left or right screen edge to dock it there; it auto-hides into a small sliver and slides out on hover. The catalog has a Dock/Undock toggle. First install starts docked on the right.
+  拖到屏幕左/右边缘可停靠并自动隐藏，悬停展开；目录里有「靠边隐藏 / 取消停靠」，首次安装默认停靠右侧。
 - **Drag it anywhere / 可自由拖动**：press and drag the ball to any spot in the window (mouse or touch); the position is remembered in `localStorage` and re-clamped whenever the window resizes. A drag never triggers a probe. The catalog's `⤢` button puts it back to the default spot.
   按住悬浮球拖动即可把它挪到窗口任意位置（鼠标或触摸均可）；位置会记住，窗口尺寸变化时自动拉回可见范围；拖动不会触发探测。目录底部的 `⤢` 按钮可把悬浮球复位到默认位置。
 - **Summarized result / 结果汇总**：the probe report lists every working free model and every failed one with its error reason; the best one is applied to both the current session and the new-session default.
@@ -55,7 +57,7 @@ The Host half exposes a local, authenticated JSON API under `/api/free-model-fin
 
 ## Requirements / 要求
 
-- DSH with the Web Client and `webServer`, `llm`, `agents`, `sessionController`, `agentDefaultModel` services (tested on DSH 0.3.0-rc.1).
+- DSH with the Web Client and `webServer`, `llm`, `agents`, `sessionController`, `agentDefaultModel` services (tested on DSH 0.3.0-rc.3).
 - At least one configured model provider.
 
 ## License

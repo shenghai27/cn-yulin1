@@ -13,7 +13,7 @@
     "model-finder"
   ],
   "license": "MIT",
-  "engines": { "dsh": "^0.3.0-rc.1" },
+  "engines": { "dsh": "^0.3.0-rc.3" },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shenghai27/cn-yulin1.git"
